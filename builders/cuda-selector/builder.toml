@@ -67,6 +67,11 @@ description = "CUDA enabled builder for Renku frontends and environments."
   version = "8.11.0"
 
 [[buildpacks]]
+  uri = "docker://docker.io/paketobuildpacks/procfile:5.13.5"
+  id = "paketo-buildpacks/procfile"
+  version = "5.13.5"
+
+[[buildpacks]]
   uri = "docker://docker.io/heroku/buildpack-deb-packages:1.0.2"
   id = "heroku/deb-packages"
   version = "1.0.2"
@@ -461,6 +466,11 @@ description = "CUDA enabled builder for Renku frontends and environments."
     version = "0.12.4"
 
   [[order.group]]
+    id = "paketo-buildpacks/procfile"
+    version = "5.13.5"
+    optional = true
+
+  [[order.group]]
     id = "heroku/deb-packages"
     version = "1.0.2"
     optional = true
@@ -507,6 +517,11 @@ description = "CUDA enabled builder for Renku frontends and environments."
   [[order.group]]
     id = "renku/custom-frontend"
     version = "0.12.4"
+
+  [[order.group]]
+    id = "paketo-buildpacks/procfile"
+    version = "5.13.5"
+    optional = true
 
   [[order.group]]
     id = "heroku/deb-packages"
