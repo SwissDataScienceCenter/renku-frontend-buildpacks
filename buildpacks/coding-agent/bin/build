@@ -178,16 +178,27 @@ for agent in ${BP_RENKU_AI_AGENTS:-}; do
 			cp -RpP "./.${name}" "${AI_LAYER_CACHE}/agentic/${name}"
 			tar -C "${AI_LAYER_CACHE}/agentic/${name}" -czf "${AI_LAYER}/agentic/${name}.tgz" .
 		fi
-		printf '/home/renku/work/.copilot' >   "${ENV_LAUNCH}/COPILOT_HOME.override"
 		printf 'false' >                       "${ENV_LAUNCH}/COPILOT_AUTO_UPDATE.override"
 		mkdir -p "${AI_LAYER}/exec.d/"
+		# COPILOT_HOME is resolved at launch time: RENKU_MOUNT_DIR is only known
+		# when the session runs and is the location persisted across pause/resume.
 		cat > "${AI_LAYER}/exec.d/init-copilot.sh" <<- EOL
 			#!/usr/bin/env bash
+			bashrc_add() { grep -qF -- "\$1" "\$HOME/.bashrc" 2>/dev/null || printf '%s\n' "\$1" >> "\$HOME/.bashrc"; }
 			if [[ -z "\${COPILOT_HOME:-}" ]]; then
-			  exit 0
-			elif ! mkdir -p "\${COPILOT_HOME}" 2>/dev/null; then
+			  if [[ -z "\${RENKU_MOUNT_DIR:-}" ]]; then
+			    exit 0
+			  fi
+			  COPILOT_HOME="\${RENKU_MOUNT_DIR}/.copilot"
+			  export_home=1
+			fi
+			if ! mkdir -p "\${COPILOT_HOME}" 2>/dev/null; then
 			  echo "${name} disabled: cannot create dir \${COPILOT_HOME}" >&2
 			  exit 0
+			fi
+			if [[ -n "\${export_home:-}" ]]; then
+			  printf 'COPILOT_HOME = "%s"\n' "\${COPILOT_HOME}" >&3
+			  bashrc_add "export COPILOT_HOME=\${COPILOT_HOME}"
 			fi
 			if [[ -f "${AI_LAYER}/agentic/${name}.tgz" ]]; then
 			  tar -C "\${COPILOT_HOME}" -xzf "${AI_LAYER}/agentic/${name}.tgz"
