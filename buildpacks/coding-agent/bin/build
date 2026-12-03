@@ -17,6 +17,43 @@ export NPM_CONFIG_CACHE="${AI_LAYER_CACHE}/.npm"
 log()  { echo "-----> $*"; }
 info() { echo "       $*"; }
 
+# write_init_script <name> <config env var> <subdir under RENKU_MOUNT_DIR>
+#
+# Writes an exec.d script that resolves the agent config dir at launch time:
+# RENKU_MOUNT_DIR is only known when the session runs and is the location
+# persisted across pause/resume. A config dir already set in the environment
+# is respected. The variable is only exported (via fd 3 for the launcher and
+# ~/.bashrc for shells that bypass it) when the script chose the dir itself
+# and could create it, so a user-set value is never pinned in ~/.bashrc.
+write_init_script() {
+	local name="$1" var="$2" subdir="$3"
+	mkdir -p "${AI_LAYER}/exec.d/"
+	cat > "${AI_LAYER}/exec.d/init-${name}.sh" <<- EOL
+		#!/usr/bin/env bash
+		bashrc_add() { grep -qF -- "\$1" "\$HOME/.bashrc" 2>/dev/null || printf '%s\n' "\$1" >> "\$HOME/.bashrc"; }
+		dir="\${${var}:-}"
+		if [[ -z "\${dir}" ]]; then
+		  if [[ -z "\${RENKU_MOUNT_DIR:-}" ]]; then
+		    exit 0
+		  fi
+		  dir="\${RENKU_MOUNT_DIR}/${subdir}"
+		  export_dir=1
+		fi
+		if ! mkdir -p "\${dir}" 2>/dev/null; then
+		  echo "${name} disabled: cannot create dir \${dir}" >&2
+		  exit 0
+		fi
+		if [[ -n "\${export_dir:-}" ]]; then
+		  printf '${var} = "%s"\n' "\${dir}" >&3
+		  bashrc_add "export ${var}=\${dir}"
+		fi
+		if [[ -f "${AI_LAYER}/agentic/${name}.tgz" ]]; then
+		  tar -C "\${dir}" -xzf "${AI_LAYER}/agentic/${name}.tgz"
+		fi
+	EOL
+	chmod a+x "${AI_LAYER}/exec.d/init-${name}.sh"
+}
+
 # Metadata
 cat > "${AI_LAYER}.toml" <<EOL
 [types]
@@ -107,23 +144,9 @@ for agent in ${BP_RENKU_AI_AGENTS:-}; do
 			tar -C "${AI_LAYER_CACHE}/agentic/${name}" -czf "${AI_LAYER}/agentic/${name}.tgz" .
 		fi
 
-		printf '/home/renku/work/.pi/agent' >  "${ENV_LAUNCH}/PI_CODING_AGENT_DIR.override"
 		printf '1' >  "${ENV_LAUNCH}/PI_SKIP_VERSION_CHECK.override"
 		printf '1' >  "${ENV_LAUNCH}/PI_OFFLINE.override"
-		mkdir -p "${AI_LAYER}/exec.d/"
-		cat > "${AI_LAYER}/exec.d/init-pi.sh" <<- EOL
-			#!/usr/bin/env bash
-			if [[ -z "\${PI_CODING_AGENT_DIR:-}" ]]; then
-			  exit 0
-			elif ! mkdir -p "\${PI_CODING_AGENT_DIR}" 2>/dev/null; then
-			  echo "${name} disabled: cannot create dir \${PI_CODING_AGENT_DIR}" >&2
-			  exit 0
-			fi
-			if [[ -f "${AI_LAYER}/agentic/${name}.tgz" ]]; then
-			  tar -C "\${PI_CODING_AGENT_DIR}" -xzf "${AI_LAYER}/agentic/${name}.tgz"
-			fi
-		EOL
-		chmod a+x "${AI_LAYER}/exec.d/init-pi.sh"
+		write_init_script "${name}" PI_CODING_AGENT_DIR ".pi/agent"
 		;;
 	claude)
 		log "Install Claude agent [${version:-latest}]"
@@ -132,21 +155,7 @@ for agent in ${BP_RENKU_AI_AGENTS:-}; do
 			cp -RpP "./.${name}" "${AI_LAYER_CACHE}/agentic/${name}"
 			tar -C "${AI_LAYER_CACHE}/agentic/${name}" -czf "${AI_LAYER}/agentic/${name}.tgz" .
 		fi
-		printf '/home/renku/work/.claude' >    "${ENV_LAUNCH}/CLAUDE_CONFIG_DIR.override"
-		mkdir -p "${AI_LAYER}/exec.d/"
-		cat > "${AI_LAYER}/exec.d/init-claude.sh" <<- EOL
-			#!/usr/bin/env bash
-			if [[ -z "\${CLAUDE_CONFIG_DIR:-}" ]]; then
-			  exit 0
-			elif ! mkdir -p "\${CLAUDE_CONFIG_DIR}" 2>/dev/null; then
-			  echo "${name} disabled: cannot create dir \${CLAUDE_CONFIG_DIR}" >&2
-			  exit 0
-			fi
-			if [[ -f "${AI_LAYER}/agentic/${name}.tgz" ]]; then
-			  tar -C "\${CLAUDE_CONFIG_DIR}" -xzf "${AI_LAYER}/agentic/${name}.tgz"
-			fi
-		EOL
-		chmod a+x "${AI_LAYER}/exec.d/init-claude.sh"
+		write_init_script "${name}" CLAUDE_CONFIG_DIR ".claude"
 		;;
 	codex)
 		log "Install Codex agent [${version:-latest}]"
@@ -155,21 +164,17 @@ for agent in ${BP_RENKU_AI_AGENTS:-}; do
 			cp -RpP "./.${name}" "${AI_LAYER_CACHE}/agentic/${name}"
 			tar -C "${AI_LAYER_CACHE}/agentic/${name}" -czf "${AI_LAYER}/agentic/${name}.tgz" .
 		fi
-		printf '/home/renku/work/.codex' >     "${ENV_LAUNCH}/CODEX_HOME.override"
-		mkdir -p "${AI_LAYER}/exec.d/"
-		cat > "${AI_LAYER}/exec.d/init-codex.sh" <<- EOL
-			#!/usr/bin/env bash
-			if [[ -z "\${CODEX_HOME:-}" ]]; then
-			  exit 0
-			elif ! mkdir -p "\${CODEX_HOME}" 2>/dev/null; then
-			  echo "${name} disabled: cannot create dir \${CODEX_HOME}" >&2
-			  exit 0
-			fi
-			if [[ -f "${AI_LAYER}/agentic/${name}.tgz" ]]; then
-			  tar -C "\${CODEX_HOME}" -xzf "${AI_LAYER}/agentic/${name}.tgz"
-			fi
-		EOL
-		chmod a+x "${AI_LAYER}/exec.d/init-codex.sh"
+		write_init_script "${name}" CODEX_HOME ".codex"
+		;;
+	copilot)
+		log "Install Copilot agent [${version:-latest}]"
+		npm install --prefix "${AI_LAYER}" -g "@github/copilot${version:+@$version}"
+		if [[ -d "./.${name}" ]]; then
+			cp -RpP "./.${name}" "${AI_LAYER_CACHE}/agentic/${name}"
+			tar -C "${AI_LAYER_CACHE}/agentic/${name}" -czf "${AI_LAYER}/agentic/${name}.tgz" .
+		fi
+		printf 'false' >  "${ENV_LAUNCH}/COPILOT_AUTO_UPDATE.override"
+		write_init_script "${name}" COPILOT_HOME ".copilot"
 		;;
 	esac
 done
