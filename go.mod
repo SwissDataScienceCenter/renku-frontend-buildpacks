@@ -16,7 +16,7 @@ require (
 	github.com/docker/go-connections v0.8.2
 	github.com/oklog/ulid/v2 v2.1.2
 	github.com/onsi/ginkgo/v2 v2.39.1
-	github.com/onsi/gomega v1.45.0
+	github.com/onsi/gomega v1.47.1
 )
 
 require (
